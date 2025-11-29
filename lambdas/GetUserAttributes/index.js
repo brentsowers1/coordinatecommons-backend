@@ -1,20 +1,24 @@
-const AWS = require('aws-sdk');
+const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
+const { DynamoDBDocumentClient, GetCommand } = require('@aws-sdk/lib-dynamodb');
 
-const ddb = new AWS.DynamoDB.DocumentClient();
+const ddbClient = new DynamoDBClient({});
+const ddb = DynamoDBDocumentClient.from(ddbClient);
 
-exports.handler = (event, context, callback) => {
-  const rCtx = event.requestContext;
-  const username = (rCtx.authorizer && rCtx.authorizer.claims && rCtx.authorizer.claims['cognito:username']) ? 
-    rCtx.authorizer.claims['cognito:username'] : 
-    event.queryStringParameters.username;
-  if (!username) {
-    errorResponse('No username provided', context.awsRequestId, callback);
-  }
-  getUserAttributes(username).then((data) => {
+exports.handler = async (event) => {
+  try {
+    const rCtx = event.requestContext;
+    const username = (rCtx && rCtx.authorizer && rCtx.authorizer.claims && rCtx.authorizer.claims['cognito:username']) ?
+      rCtx.authorizer.claims['cognito:username'] :
+      (event.queryStringParameters && event.queryStringParameters.username);
+
+    if (!username) {
+      return errorResponse('No username provided');
+    }
+    const data = await getUserAttributes(username);
     if (data && data.Item && data.Item.Username) {
       console.log('Got user attributes');
       let responseItem = data.Item;
-      if (event.queryStringParameters.username) {
+      if (event.queryStringParameters && event.queryStringParameters.username) {
         // We don't want to return all preferences if this is a public, unauthenticated request. Only return
         // the attributes needed for public requests.
         responseItem = {
@@ -23,47 +27,46 @@ exports.handler = (event, context, callback) => {
           AllowPublicAccess: data.Item.AllowPublicAccess
         };
       }
-      successResponse(responseItem, callback);
+      return successResponse(responseItem);
     } else {
       console.warn('No user attributes found for' + username);
-      errorResponse('No user attributes found', context.awsRequestId, callback);
+      return errorResponse('No user attributes found');
     }
-  }).catch((err) => {
+  } catch (err) {
     console.error(err);
-    errorResponse('Error getting user attributes', context.awsRequestId, callback);
-  });
+    return errorResponse('Error getting user attributes');
+  }
 };
 
 const getUserAttributes = (username) => {
   const key = {
     Username: username
   };
-  return ddb.get({
+  return ddb.send(new GetCommand({
     TableName: 'UserAttributes',
     Key: key,
     ConsistentRead: true
-  }).promise();
+  }));
 };
 
-const successResponse = (userAttributes, callback) => {
-  callback(null, {
+const successResponse = (userAttributes) => {
+  return {
     statusCode: 200,
     body: JSON.stringify(userAttributes),
     headers: {
       'Access-Control-Allow-Origin': '*',
     }
-  });  
+  };
 };
 
-const errorResponse = (errorMessage, awsRequestId, callback) => {
-  callback(null, {
+const errorResponse = (errorMessage) => {
+  return {
     statusCode: 500,
     body: JSON.stringify({
       Error: errorMessage,
-      Reference: awsRequestId,
     }),
     headers: {
       'Access-Control-Allow-Origin': '*',
     },
-  });
+  };
 };

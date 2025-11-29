@@ -6,21 +6,23 @@
 // deploying, but put this on hold for now to focus on getting application functionality working. The inline editor, and
 // manually configuring everything through AWS console works fine while my application is very small.
 
-const AWS = require('aws-sdk');
+const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
+const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
 
-const ddb = new AWS.DynamoDB.DocumentClient();
+const ddbClient = new DynamoDBClient({});
+const ddb = DynamoDBDocumentClient.from(ddbClient);
 
-exports.handler = (event, context, callback) => {
-  if (!event.requestContext.authorizer) {
-    errorResponse('Authorization not configured', context.awsRequestId, callback);
-    return;
-  }
-  
-  const username = event.requestContext.authorizer.claims['cognito:username'];
-  const userId = event.requestContext.authorizer.claims['sub'];
-  const requestBody = JSON.parse(event.body);
-  
-  getUserAttributes(username).then((data) => {
+exports.handler = async (event) => {
+  try {
+    if (!event.requestContext.authorizer) {
+      return errorResponse('Authorization not configured');
+    }
+    
+    const username = event.requestContext.authorizer.claims['cognito:username'];
+    const userId = event.requestContext.authorizer.claims['sub'];
+    const requestBody = JSON.parse(event.body);
+    
+    const data = await getUserAttributes(username);
     let userAttributes;
     if (!data || !data.Item || !data.Item.Username) {
       userAttributes = {
@@ -37,56 +39,51 @@ exports.handler = (event, context, callback) => {
         userAttributes[allowedAttribute] = requestBody[allowedAttribute];
       }
     });
-    writeUserAttributes(userAttributes).then((data) => {
-      console.log('Wrote user attributes');
-      successResponse(callback);
-    }).catch((err) => {
-      console.error(err);
-      errorResponse('Error writing user attributes document', context.awsRequestId, callback);
-    });
-  }).catch((err) => {
+    await writeUserAttributes(userAttributes);
+    console.log('Wrote user attributes');
+    return successResponse();
+  } catch (err) {
     console.error(err);
-    errorResponse('Error getting document', context.awsRequestId, callback);
-  });
+    return errorResponse('Error getting document');
+  }
 };
 
-const successResponse = (callback) => {
-  callback(null, {
+const successResponse = () => {
+  return {
     statusCode: 200,
     body: JSON.stringify({}),
     headers: {
       'Access-Control-Allow-Origin': '*',
     }
-  });  
+  };
 };
 
-const errorResponse = (errorMessage, awsRequestId, callback) => {
-  callback(null, {
+const errorResponse = (errorMessage) => {
+  return {
     statusCode: 500,
     body: JSON.stringify({
       Error: errorMessage,
-      Reference: awsRequestId,
     }),
     headers: {
       'Access-Control-Allow-Origin': '*',
     },
-  });
+  };
 };
 
 const getUserAttributes = (username) => {
-  return ddb.get({
+  return ddb.send(new GetCommand({
     TableName: 'UserAttributes',
     Key: {
       Username: username
     },
     ConsistentRead: true
-  }).promise();
+  }));
 };
 
 const writeUserAttributes = (userAttributes) => {
   userAttributes.UpdatedAt = new Date().toISOString();
-  return ddb.put({
+  return ddb.send(new PutCommand({
     TableName: 'UserAttributes',
     Item: userAttributes
-  }).promise();
+  }));
 }
