@@ -7,74 +7,65 @@
 // deploying, but put this on hold for now to focus on getting application functionality working. The inline editor, and
 // manually configuring everything through AWS console works fine while my application is very small.
 
-const AWS = require('aws-sdk');
+const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
+const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
 
-const ddb = new AWS.DynamoDB.DocumentClient();
+const ddbClient = new DynamoDBClient({});
+const ddb = DynamoDBDocumentClient.from(ddbClient);
 
-exports.handler = (event, context, callback) => {
-  if (!event.requestContext.authorizer) {
-    errorResponse('Authorization not configured', context.awsRequestId, callback);
-    return;
-  }
-  
-  const username = event.requestContext.authorizer.claims['cognito:username'];
-  const userId = event.requestContext.authorizer.claims['sub'];
-  const requestBody = JSON.parse(event.body);
-  if (!requestBody.placeId) {
-    errorResponse('No place ID specified in request', context.awsRequestId, callback);
-    return;
-  }
-  if (!requestBody.placeType) {
-    errorResponse('No place type specified in request', context.awsRequestId, callback);
-    return;
-  }
-  
-  getPlacesVisited(userId, requestBody.placeType).then((data) => {
+exports.handler = async (event) => {
+  try {
+    if (!event.requestContext.authorizer) {
+      return errorResponse('Authorization not configured');
+    }
+    
+    const username = event.requestContext.authorizer.claims['cognito:username'];
+    const userId = event.requestContext.authorizer.claims['sub'];
+    const requestBody = JSON.parse(event.body);
+    if (!requestBody.placeId) {
+      return errorResponse('No place ID specified in request');
+    }
+    if (!requestBody.placeType) {
+      return errorResponse('No place type specified in request');
+    }
+    
+    const data = await getPlacesVisited(userId, requestBody.placeType);
     const visited = requestBody.visited === true;
     const placeId = requestBody.placeId;
     if (!data || !data.Item || !data.Item.UserId) {
       if (!visited) {
         console.log('No document, but the request is to not visit the place, so nothing to do');
-        successResponse(username, placeId, visited, callback);
+        return successResponse(username, placeId, visited);
       } else {
         console.log('No document exists, writing a new one');
-        writeNewPlacesVisitedDocument(userId, requestBody.placeType, placeId).then((data) => {
-          console.log('Wrote new document');
-          successResponse(username, placeId, visited, callback);
-        }).catch((err) => {
-          console.error(err);
-          errorResponse('Error writing new document', context.awsRequestId, callback);
-        });
+        await writeNewPlacesVisitedDocument(userId, requestBody.placeType, placeId);
+        console.log('Wrote new document');
+        return successResponse(username, placeId, visited);
       }
     } else {
       const placeInDocument = data.Item.PlacesVisited.find(pv => pv.Id === placeId);
       if ( (visited && placeInDocument) || (!visited && !placeInDocument)) {
         console.log('Didn\'t need to write document');
-        successResponse(username, placeId, visited, callback);
+        return successResponse(username, placeId, visited);
       } else {
         if (visited) {
           data.Item.PlacesVisited.push({Id: placeId});
         } else {
           data.Item.PlacesVisited = data.Item.PlacesVisited.filter(pv => pv.Id !== placeId);
         }
-        updatePlacesVisitedDocument(data.Item).then((rsp) =>{
-          console.log('Successfuly updated document');
-          successResponse(username, placeId, visited, callback);
-        }).catch((err) => {
-          console.error(err);
-          errorResponse('Error updating document', context.awsRequestId, callback);
-        });
+        await updatePlacesVisitedDocument(data.Item);
+        console.log('Successfuly updated document');
+        return successResponse(username, placeId, visited);
       }
     }
-  }).catch((err) => {
+  } catch (err) {
     console.error(err);
-    errorResponse('Error getting document', context.awsRequestId, callback);
-  });
+    return errorResponse('Error getting document');
+  }
 };
 
-const successResponse = (username, placeId, visited, callback) => {
-  // do the actual saving
-  callback(null, {
+const successResponse = (username, placeId, visited) => {
+  return {
     statusCode: 200,
     body: JSON.stringify({
       username,
@@ -84,35 +75,34 @@ const successResponse = (username, placeId, visited, callback) => {
     headers: {
       'Access-Control-Allow-Origin': '*',
     }
-  });  
+  };
 };
 
-const errorResponse = (errorMessage, awsRequestId, callback) => {
-  callback(null, {
+const errorResponse = (errorMessage) => {
+  return {
     statusCode: 500,
     body: JSON.stringify({
       Error: errorMessage,
-      Reference: awsRequestId,
     }),
     headers: {
       'Access-Control-Allow-Origin': '*',
     },
-  });
+  };
 };
 
 const getPlacesVisited = (userId, placeType) => {
-  return ddb.get({
+  return ddb.send(new GetCommand({
     TableName: 'PlacesVisited',
     Key: {
       UserId: userId,
       PlaceType: placeType
     },
     ConsistentRead: true
-  }).promise();
+  }));
 };
 
 const writeNewPlacesVisitedDocument = (userId, placeType, placeId) => {
-  return ddb.put({
+  return ddb.send(new PutCommand({
     TableName: 'PlacesVisited',
     Item: {
       UserId: userId,
@@ -123,13 +113,13 @@ const writeNewPlacesVisitedDocument = (userId, placeType, placeId) => {
       CreatedAt: new Date().toISOString(),
       UpdatedAt: new Date().toISOString()
     }
-  }).promise();
+  }));
 };
 
 const updatePlacesVisitedDocument = (newDocument) => {
   newDocument.UpdatedAt = new Date().toISOString();
-  return ddb.put({
+  return ddb.send(new PutCommand({
     TableName: 'PlacesVisited',
     Item: newDocument
-  }).promise();
+  }));
 }

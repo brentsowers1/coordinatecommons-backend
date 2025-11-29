@@ -1,41 +1,39 @@
-const AWS = require('aws-sdk');
+const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
+const { DynamoDBDocumentClient, GetCommand, QueryCommand } = require('@aws-sdk/lib-dynamodb');
 
-const ddb = new AWS.DynamoDB.DocumentClient();
+const ddbClient = new DynamoDBClient({});
+const ddb = DynamoDBDocumentClient.from(ddbClient);
 
-exports.handler = (event, context, callback) => {
-  const rCtx = event.requestContext;
-  const userId = (rCtx.authorizer && rCtx.authorizer.claims && rCtx.authorizer.claims['sub']) ? 
-    rCtx.authorizer.claims['sub'] : 
-    event.queryStringParameters.sub;
-  if (!userId) {
-    errorResponse('No sub provided', context.awsRequestId, callback);
-  }
-  const placeType = event.queryStringParameters ? event.queryStringParameters.placeType : null;
-  if (placeType) {
-    getPlacesVisitedByType(userId, placeType).then((data) => {
+exports.handler = async (event) => {
+  try {
+    const rCtx = event.requestContext;
+    const usernameFromClaims = rCtx && rCtx.authorizer && rCtx.authorizer.claims && rCtx.authorizer.claims['sub'];
+    const userId = usernameFromClaims || (event.queryStringParameters && event.queryStringParameters.sub);
+    if (!userId) {
+      return errorResponse('No sub provided');
+    }
+    const placeType = event.queryStringParameters ? event.queryStringParameters.placeType : null;
+    if (placeType) {
+      const data = await getPlacesVisitedByType(userId, placeType);
       if (data && data.Item && data.Item.UserId) {
-        successResponse({
+        return successResponse({
           placesVisited: data.Item.PlacesVisited
-        }, callback);
+        });
       } else {
         console.log('No document found');
-        successResponse({placesVisited: []}, callback);
+        return successResponse({placesVisited: []});
       }
-    }).catch((err) => {
-      console.error(err);
-      errorResponse('Error getting visits', context.awsRequestId, callback);
-    });
-  } else {
-    getAllPlacesVisited(userId).then((data) => {
+    } else {
+      const data = await getAllPlacesVisited(userId);
       if (data && data.Items) {
-        successResponse({places: data.Items}, callback);
+        return successResponse({places: data.Items});
       } else {
-        successResponse({places: []}, callback);
+        return successResponse({places: []});
       }
-    }).catch((err) => {
-      console.error(err);
-      errorResponse('Error getting visits', context.awsRequestId, callback);
-    });
+    }
+  } catch (err) {
+    console.error(err);
+    return errorResponse('Error getting visits');
   }
 };
 
@@ -44,15 +42,15 @@ const getPlacesVisitedByType = (userId, placeType) => {
     UserId: userId,
     PlaceType: placeType
   };
-  return ddb.get({
+  return ddb.send(new GetCommand({
     TableName: 'PlacesVisited',
     Key: key,
     ConsistentRead: true
-  }).promise();
+  }));
 };
 
 const getAllPlacesVisited = (userId) => {
-  return ddb.query({
+  return ddb.send(new QueryCommand({
     TableName: 'PlacesVisited',
     KeyConditionExpression: 'UserId = :userId',
     ExpressionAttributeValues: {
@@ -60,29 +58,28 @@ const getAllPlacesVisited = (userId) => {
     },
     ProjectionExpression: 'PlacesVisited, PlaceType',
     ConsistentRead: true
-  }).promise();
+  }));
 };
 
 
-const successResponse = (responseBody, callback) => {
-  callback(null, {
+const successResponse = (responseBody) => {
+  return {
     statusCode: 200,
     body: JSON.stringify(responseBody),
     headers: {
       'Access-Control-Allow-Origin': '*',
     }
-  });  
+  };
 };
 
-const errorResponse = (errorMessage, awsRequestId, callback) => {
-  callback(null, {
+const errorResponse = (errorMessage) => {
+  return {
     statusCode: 500,
     body: JSON.stringify({
       Error: errorMessage,
-      Reference: awsRequestId,
     }),
     headers: {
       'Access-Control-Allow-Origin': '*',
     },
-  });
+  };
 };
