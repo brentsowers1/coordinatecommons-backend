@@ -28,16 +28,17 @@ export const includedStateFips = new Set([
   '44', '45', '46', '47', '48', '49', '50', '51', '53', '54', '55', '56',
 ]);
 
-// The quantile is the TopoJSON simplification threshold. Higher values retain
-// fewer vertices. The tiers are deliberately versioned in the generated
-// manifest so their values can be tuned only by producing a new dataset.
+// TopoJSON quantile() sorts vertex weights in descending order. Therefore a
+// smaller quantile retains fewer vertices and produces a coarser geometry.
+// These tiers are deliberately versioned in the generated manifest so their
+// values can be tuned only by producing a new dataset.
 export const qualityBuckets = [
-  { name: 'quality-5', minimumZoom: 5, maximumZoom: 6, indexZoom: 4, weightQuantile: 0.995 },
-  { name: 'quality-7', minimumZoom: 7, maximumZoom: 8, indexZoom: 5, weightQuantile: 0.985 },
-  { name: 'quality-9', minimumZoom: 9, maximumZoom: 10, indexZoom: 7, weightQuantile: 0.95 },
-  { name: 'quality-11', minimumZoom: 11, maximumZoom: 12, indexZoom: 9, weightQuantile: 0.8 },
-  { name: 'quality-13', minimumZoom: 13, maximumZoom: 14, indexZoom: 10, weightQuantile: 0.5 },
-  { name: 'quality-15', minimumZoom: 15, maximumZoom: 18, indexZoom: 11, weightQuantile: 0 },
+  { name: 'quality-5', minimumZoom: 5, maximumZoom: 6, indexZoom: 4, weightQuantile: 0.003 },
+  { name: 'quality-7', minimumZoom: 7, maximumZoom: 8, indexZoom: 5, weightQuantile: 0.01 },
+  { name: 'quality-9', minimumZoom: 9, maximumZoom: 10, indexZoom: 6, weightQuantile: 0.03 },
+  { name: 'quality-11', minimumZoom: 11, maximumZoom: 12, indexZoom: 7, weightQuantile: 0.07 },
+  { name: 'quality-13', minimumZoom: 13, maximumZoom: 14, indexZoom: 8, weightQuantile: 0.15 },
+  { name: 'quality-15', minimumZoom: 15, maximumZoom: 18, indexZoom: 9, weightQuantile: 0.4 },
 ];
 
 export function parseArguments(argv) {
@@ -54,7 +55,7 @@ export function parseArguments(argv) {
       throw new Error(`Unexpected argument: ${argument}`);
     }
     const next = argv[index + 1];
-    if (next == null || next.startsWith('--')) {
+    if (next == null || next.startsWith('-')) {
       argumentsByName.set(name, true);
       continue;
     }

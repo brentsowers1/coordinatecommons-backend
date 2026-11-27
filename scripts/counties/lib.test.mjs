@@ -4,6 +4,7 @@ import {
   featureCoverage,
   includedStateFips,
   parseArguments,
+  qualityBuckets,
   tileKeysForFeature,
   toCountyFeature,
 } from './lib.mjs';
@@ -27,6 +28,20 @@ function polygonFeature(coordinates, properties = {}) {
 test('accepts either GNU-style or PowerShell-style script options', () => {
   assert.equal(parseArguments(['--vintage', '2026']).get('vintage'), '2026');
   assert.equal(parseArguments(['-vintage', '2026']).get('vintage'), '2026');
+});
+
+test('uses coarse-to-precise simplification tiers without source-level tile duplication', () => {
+  assert.deepEqual(
+    qualityBuckets.map((bucket) => [bucket.name, bucket.indexZoom, bucket.weightQuantile]),
+    [
+      ['quality-5', 4, 0.003],
+      ['quality-7', 5, 0.01],
+      ['quality-9', 6, 0.03],
+      ['quality-11', 7, 0.07],
+      ['quality-13', 8, 0.15],
+      ['quality-15', 9, 0.4],
+    ]
+  );
 });
 
 test('uses exactly the requested 50-state plus DC FIPS scope', () => {

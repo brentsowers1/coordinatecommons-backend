@@ -98,9 +98,11 @@ async function writeGzipJson(filePath, value) {
   };
 }
 
-async function buildQualityArtifacts(stagingDirectory, countyTopologyJson, qualityBucket) {
+async function buildQualityArtifacts(stagingDirectory, presimplifiedTopology, qualityBucket) {
   console.log(`Building ${qualityBucket.name}`);
-  const presimplifiedTopology = JSON.parse(countyTopologyJson);
+  // Do not JSON serialize this topology to clone it: JSON turns the Infinity
+  // endpoint weights that TopoJSON uses to preserve arcs into null values.
+  // simplify() is non-mutating, so every tier can safely share this input.
   const threshold =
     qualityBucket.weightQuantile === 0
       ? Number.MIN_VALUE
@@ -191,7 +193,6 @@ async function main() {
   console.log(`Creating national topology for ${counties.length.toLocaleString()} county features.`);
   const countyTopology = topology({ counties: countyFeatureCollection }, topologyQuantization);
   const presimplifiedTopology = presimplify(countyTopology);
-  const countyTopologyJson = JSON.stringify(presimplifiedTopology);
 
   const stagingDirectory = `${paths.artifactDirectory}.building`;
   await fs.rm(stagingDirectory, { recursive: true, force: true });
@@ -208,7 +209,7 @@ async function main() {
   const qualityResults = [];
   for (const qualityBucket of qualityBuckets) {
     qualityResults.push(
-      await buildQualityArtifacts(stagingDirectory, countyTopologyJson, qualityBucket)
+      await buildQualityArtifacts(stagingDirectory, presimplifiedTopology, qualityBucket)
     );
   }
 

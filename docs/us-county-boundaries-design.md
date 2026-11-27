@@ -117,10 +117,10 @@ s3://coordinatecommons-boundaries/
       catalog.json.gz
       quality-5/z4/x{tileX}/y{tileY}.geojson.gz
       quality-7/z5/x{tileX}/y{tileY}.geojson.gz
-      quality-9/z7/x{tileX}/y{tileY}.geojson.gz
-      quality-11/z9/x{tileX}/y{tileY}.geojson.gz
-      quality-13/z10/x{tileX}/y{tileY}.geojson.gz
-      quality-15/z11/x{tileX}/y{tileY}.geojson.gz
+      quality-9/z6/x{tileX}/y{tileY}.geojson.gz
+      quality-11/z7/x{tileX}/y{tileY}.geojson.gz
+      quality-13/z8/x{tileX}/y{tileY}.geojson.gz
+      quality-15/z9/x{tileX}/y{tileY}.geojson.gz
 ```
 
 The exact index zoom per quality bucket may be tuned while building the importer. It must be recorded in `manifest.json` and treated as part of the artifact format.
@@ -147,20 +147,22 @@ A tile feature has this normalized form:
 
 ### Geometry-quality buckets
 
-Initial simplification targets are:
+Initial simplification targets use topology-preserving TopoJSON weights. The quantile is sorted in descending weight order, so a smaller value produces a coarser result. The values are dataset-specific and intentionally avoid claiming a fixed meter error:
 
-| Google Maps zoom | Bucket | Approximate tolerance |
-| --- | --- | ---: |
-| 5–6 | `quality-5` | 2,500 m |
-| 7–8 | `quality-7` | 750 m |
-| 9–10 | `quality-9` | 200 m |
-| 11–12 | `quality-11` | 50 m |
-| 13–14 | `quality-13` | 12 m |
-| 15+ | `quality-15` | source-level or near-source geometry |
+| Google Maps zoom | Bucket | Weight quantile | Index zoom |
+| --- | --- | ---: | ---: |
+| 5–6 | `quality-5` | 0.003 | 4 |
+| 7–8 | `quality-7` | 0.010 | 5 |
+| 9–10 | `quality-9` | 0.030 | 6 |
+| 11–12 | `quality-11` | 0.070 | 7 |
+| 13–14 | `quality-13` | 0.150 | 8 |
+| 15+ | `quality-15` | 0.400 | 9 |
+
+The highest tier intentionally remains simplified. Storing source-level geometry as complete features in every intersecting tile caused excessive S3 artifacts and response sizes, particularly for large Alaska county-equivalent areas.
 
 Simplification must be topology-preserving and occur over the national source data before the data is indexed into tiles. That is necessary to keep shared county edges aligned.
 
-The build implementation may use a pinned Node-compatible GIS tool such as `mapshaper`; the exact tool and version must be locked in the backend `package.json` and lockfile.
+The build implementation uses pinned Node-compatible TopoJSON packages in the backend `package.json` and lockfile.
 
 ## S3 bucket requirements
 
