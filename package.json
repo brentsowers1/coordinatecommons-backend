@@ -8,7 +8,6 @@
     "counties:build": "node --max-old-space-size=4096 scripts/counties/build-county-tiles.mjs",
     "counties:validate": "node scripts/counties/validate-county-tiles.mjs",
     "counties:publish": "node scripts/counties/publish-county-tiles.mjs",
-    "counties:provision-bucket": "powershell -ExecutionPolicy Bypass -File scripts/counties/create-boundary-bucket.ps1",
     "test:counties": "node --test lambdas/GetCountyBoundaries/index.test.cjs scripts/counties/lib.test.mjs"
   },
   "dependencies": {

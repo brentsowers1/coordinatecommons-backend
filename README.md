@@ -6,9 +6,6 @@ To read more about me, visit https://www.coordinatecommons.com.
 
 ## US county boundaries
 
-The design and deployment instructions for the dynamic US county boundary service are maintained in:
+The county-boundary Lambda source, data-build tooling, and [technical design](docs/us-county-boundaries-design.md) are maintained here.
 
-- [Technical design](docs/us-county-boundaries-design.md)
-- [Backend runbook](docs/county-boundaries-runbook.md)
-
-The runbook covers the versioned Census import, private S3 artifacts, GetCountyBoundaries Lambda, and the manually configured public API Gateway/WAF protections. Complete that backend runbook before beginning the related frontend work.
+Deployment scripts, SAM/CloudFormation configuration, the deployment runbook, and operational verification are maintained in the sibling `coordinatecommons-backend-deployment` repository.
