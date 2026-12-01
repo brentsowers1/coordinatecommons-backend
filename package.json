@@ -11,7 +11,9 @@
     "test:counties": "node --test lambdas/GetCountyBoundaries/index.test.cjs scripts/counties/lib.test.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1181.0",
     "@aws-sdk/client-s3": "^3.1015.0",
+    "@aws-sdk/lib-dynamodb": "^3.1181.0",
     "shapefile": "^0.6.6",
     "topojson-client": "^3.1.0",
     "topojson-server": "^3.0.1",

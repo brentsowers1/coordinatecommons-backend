@@ -3,6 +3,7 @@ const { DynamoDBDocumentClient, GetCommand, QueryCommand } = require('@aws-sdk/l
 
 const ddbClient = new DynamoDBClient({});
 const ddb = DynamoDBDocumentClient.from(ddbClient);
+const placesVisitedTableName = process.env.PLACES_VISITED_TABLE || 'PlacesVisited';
 
 exports.handler = async (event) => {
   try {
@@ -43,7 +44,7 @@ const getPlacesVisitedByType = (userId, placeType) => {
     PlaceType: placeType
   };
   return ddb.send(new GetCommand({
-    TableName: 'PlacesVisited',
+    TableName: placesVisitedTableName,
     Key: key,
     ConsistentRead: true
   }));
@@ -51,7 +52,7 @@ const getPlacesVisitedByType = (userId, placeType) => {
 
 const getAllPlacesVisited = (userId) => {
   return ddb.send(new QueryCommand({
-    TableName: 'PlacesVisited',
+    TableName: placesVisitedTableName,
     KeyConditionExpression: 'UserId = :userId',
     ExpressionAttributeValues: {
       ':userId': userId

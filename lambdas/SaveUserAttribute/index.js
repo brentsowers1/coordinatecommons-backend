@@ -11,6 +11,7 @@ const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib
 
 const ddbClient = new DynamoDBClient({});
 const ddb = DynamoDBDocumentClient.from(ddbClient);
+const userAttributesTableName = process.env.USER_ATTRIBUTES_TABLE || 'UserAttributes';
 
 exports.handler = async (event) => {
   try {
@@ -72,7 +73,7 @@ const errorResponse = (errorMessage) => {
 
 const getUserAttributes = (username) => {
   return ddb.send(new GetCommand({
-    TableName: 'UserAttributes',
+    TableName: userAttributesTableName,
     Key: {
       Username: username
     },
@@ -83,7 +84,7 @@ const getUserAttributes = (username) => {
 const writeUserAttributes = (userAttributes) => {
   userAttributes.UpdatedAt = new Date().toISOString();
   return ddb.send(new PutCommand({
-    TableName: 'UserAttributes',
+    TableName: userAttributesTableName,
     Item: userAttributes
   }));
 }
