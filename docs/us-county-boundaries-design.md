@@ -145,6 +145,18 @@ A tile feature has this normalized form:
 
 `geometry` may also be `MultiPolygon`. Geometry must remain valid GeoJSON and preserve holes and disjoint areas.
 
+### State borders (artifact revision 2)
+
+The county map draws state borders thicker than county borders. They are generated with the tiles so they lie exactly on the county borders, which a separate state dataset cannot do at high zoom.
+
+- For each quality bucket, the builder takes the shared arcs of that bucket's simplified county topology (`topojson-client` `mesh`) where the counties on the two sides belong to different states. The border lines therefore use the same vertices as the county polygons.
+- Borders are produced per pair of states, split into pieces of at most 100 vertices, and indexed into tiles by their own envelope. A piece is included in every tile it touches. A border piece can run along counties that are not in that tile, which is why the validator checks vertices per quality bucket rather than per tile.
+- Each tile object has a `stateBoundaries` `FeatureCollection` next to `features`. A piece is a `LineString` feature with `properties: { id, stateFips: [a, b] }`, where `id` is `<a>-<b>/<line>/<piece>`.
+- Only borders between two states are included. Coastlines, national borders, and states with no land neighbor (Alaska, Hawaii) have no state border line.
+- The Lambda de-duplicates pieces by `id` and returns them as a top-level `stateBoundaries` `FeatureCollection` in the response. Tiles published without the member produce an empty collection, so the Lambda works with revision 1 data.
+- `validate-county-tiles` checks the structure of each piece and that every vertex is also a county vertex at the same quality level.
+- Published data is immutable, so revision 2 publishes to `us-county/2026-01-01-r2`. The manifest records `artifactRevision: 2`.
+
 ### Geometry-quality buckets
 
 Initial simplification targets use topology-preserving TopoJSON weights. The quantile is sorted in descending weight order, so a smaller value produces a coarser result. The values are dataset-specific and intentionally avoid claiming a fixed meter error:

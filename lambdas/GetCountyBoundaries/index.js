@@ -380,6 +380,7 @@ function createHandler({
 
       const tiles = await Promise.all(tileKeys.map((tileKey) => getTile(qualityBucket, tileKey)));
       const featuresByPlaceId = new Map();
+      const stateBoundariesById = new Map();
       for (const tile of tiles) {
         if (!tile) {
           continue;
@@ -390,6 +391,15 @@ function createHandler({
             featuresByPlaceId.set(placeId, feature);
           }
         }
+        // Tiles published before state borders were added have no
+        // stateBoundaries member; they simply contribute no borders.
+        const stateBoundaries = tile.stateBoundaries && tile.stateBoundaries.features;
+        for (const feature of Array.isArray(stateBoundaries) ? stateBoundaries : []) {
+          const id = feature && feature.properties && feature.properties.id;
+          if (typeof id === 'string' && !stateBoundariesById.has(id)) {
+            stateBoundariesById.set(id, feature);
+          }
+        }
       }
 
       const responseBody = {
@@ -397,6 +407,14 @@ function createHandler({
         features: [...featuresByPlaceId.values()].sort((left, right) =>
           left.properties.placeId.localeCompare(right.properties.placeId)
         ),
+        // Borders between states, cut from the same arcs as the county
+        // polygons so they lie exactly on county borders.
+        stateBoundaries: {
+          type: 'FeatureCollection',
+          features: [...stateBoundariesById.values()].sort((left, right) =>
+            left.properties.id.localeCompare(right.properties.id)
+          ),
+        },
         metadata: {
           vintage: manifest.vintage,
           qualityBucket: qualityBucket.name,

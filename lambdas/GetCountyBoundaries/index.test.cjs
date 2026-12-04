@@ -41,6 +41,14 @@ function countyFeature(placeId, name) {
   };
 }
 
+function stateBoundaryFeature(id, coordinates) {
+  return {
+    type: 'Feature',
+    properties: { id, stateFips: ['06', '41'] },
+    geometry: { type: 'LineString', coordinates },
+  };
+}
+
 function createFakeS3({ manifestValue = manifest(), tileValue } = {}) {
   const calls = [];
   const tile = tileValue || {
@@ -129,6 +137,41 @@ test('returns deduplicated GeoJSON with buffered-coverage metadata', async () =>
   assert.equal(body.metadata.qualityBucket, 'quality-5');
   assert.ok(body.metadata.coverage.south < 37);
   assert.ok(body.metadata.coverage.north > 38);
+});
+
+test('returns deduplicated state boundaries from the county tiles', async () => {
+  const border = stateBoundaryFeature('06-41/0/0', [[-123, 37], [-122, 37]]);
+  const otherBorder = stateBoundaryFeature('06-41/0/1', [[-122, 37], [-121, 37]]);
+  const s3 = createFakeS3({
+    tileValue: {
+      type: 'FeatureCollection',
+      features: [countyFeature('06075', 'San Francisco County')],
+      stateBoundaries: {
+        type: 'FeatureCollection',
+        features: [otherBorder, border, border],
+      },
+    },
+  });
+  const handler = createTestHandler(s3);
+
+  const body = JSON.parse((await handler(getEvent())).body);
+
+  assert.equal(body.stateBoundaries.type, 'FeatureCollection');
+  assert.deepEqual(
+    body.stateBoundaries.features.map((feature) => feature.properties.id),
+    ['06-41/0/0', '06-41/0/1']
+  );
+  assert.deepEqual(body.stateBoundaries.features[0].geometry.coordinates, [[-123, 37], [-122, 37]]);
+});
+
+test('returns no state boundaries for tiles published without them', async () => {
+  const handler = createTestHandler(createFakeS3());
+
+  const result = await handler(getEvent());
+  const body = JSON.parse(result.body);
+
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(body.stateBoundaries, { type: 'FeatureCollection', features: [] });
 });
 
 test('reuses manifest and tile cache for an unchanged request', async () => {

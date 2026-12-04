@@ -45,6 +45,46 @@ function validateFeature(feature, expectedCountyIds, filePath) {
   featureCoverage(feature);
 }
 
+function vertexKey([longitude, latitude]) {
+  return `${longitude},${latitude}`;
+}
+
+// Removes every vertex used by these counties from `pendingVertexKeys`.
+function removeCountyVertexKeys(counties, pendingVertexKeys) {
+  const removeRing = (ring) => ring.forEach((position) => pendingVertexKeys.delete(vertexKey(position)));
+  for (const county of counties) {
+    const { type, coordinates } = county.geometry;
+    const polygons = type === 'Polygon' ? [coordinates] : coordinates;
+    polygons.forEach((polygon) => polygon.forEach(removeRing));
+  }
+}
+
+// Checks one state border's shape. Whether its vertices lie on county borders
+// is checked per quality bucket, after every tile has been read.
+function validateStateBoundary(feature, filePath) {
+  assert(feature && feature.type === 'Feature', `${filePath} contains a non-Feature state boundary.`);
+  const properties = feature.properties || {};
+  assert(
+    /^\d{2}-\d{2}\/\d+\/\d+$/.test(properties.id || ''),
+    `${filePath} contains an invalid state boundary id.`
+  );
+  assert(
+    Array.isArray(properties.stateFips) &&
+      properties.stateFips.length === 2 &&
+      properties.stateFips[0] < properties.stateFips[1] &&
+      properties.stateFips.every((stateFips) => includedStateFips.has(stateFips)) &&
+      properties.id.startsWith(`${properties.stateFips[0]}-${properties.stateFips[1]}/`),
+    `${filePath} state boundary ${properties.id} has invalid states.`
+  );
+  assert(
+    feature.geometry &&
+      feature.geometry.type === 'LineString' &&
+      Array.isArray(feature.geometry.coordinates) &&
+      feature.geometry.coordinates.length >= 2,
+    `${filePath} state boundary ${properties.id} is not a line.`
+  );
+}
+
 async function validateQuality(paths, quality, expectedCountyIds, maximumTileUncompressedBytes) {
   const qualityDirectory = path.join(paths.tileDirectory, quality.name, `z${quality.indexZoom}`);
   const tileFiles = await findFiles(qualityDirectory, (filePath) => filePath.endsWith('.geojson.gz'));
@@ -54,6 +94,8 @@ async function validateQuality(paths, quality, expectedCountyIds, maximumTileUnc
   );
 
   const seenCountyIds = new Set();
+  const seenStateBoundaryIds = new Set();
+  const stateBorderVertexKeys = new Set();
   let compressedBytes = 0;
   let uncompressedBytes = 0;
 
@@ -80,11 +122,50 @@ async function validateQuality(paths, quality, expectedCountyIds, maximumTileUnc
       idsInTile.add(feature.properties.placeId);
       seenCountyIds.add(feature.properties.placeId);
     }
+
+    const stateBoundaries = value.stateBoundaries;
+    assert(
+      stateBoundaries &&
+        stateBoundaries.type === 'FeatureCollection' &&
+        Array.isArray(stateBoundaries.features),
+      `${tileFile} does not contain a stateBoundaries FeatureCollection.`
+    );
+    const stateBoundaryIdsInTile = new Set();
+    for (const stateBoundary of stateBoundaries.features) {
+      validateStateBoundary(stateBoundary, tileFile);
+      stateBoundary.geometry.coordinates.forEach((position) =>
+        stateBorderVertexKeys.add(vertexKey(position))
+      );
+      assert(
+        !stateBoundaryIdsInTile.has(stateBoundary.properties.id),
+        `${tileFile} contains duplicate state boundary ${stateBoundary.properties.id}.`
+      );
+      stateBoundaryIdsInTile.add(stateBoundary.properties.id);
+      seenStateBoundaryIds.add(stateBoundary.properties.id);
+    }
   }
 
   assert(
     seenCountyIds.size === expectedCountyIds.size,
     `${quality.name} does not represent every county: expected ${expectedCountyIds.size}, found ${seenCountyIds.size}.`
+  );
+  // A state border must lie exactly on county borders, which is what keeps the
+  // thick state line aligned with the thin county lines at every zoom. Every
+  // border vertex must therefore be a vertex of some county at this quality.
+  // A border piece can run along counties that are in other tiles, so this
+  // check spans the whole bucket rather than a single tile.
+  for (const tileFile of tileFiles) {
+    removeCountyVertexKeys((await readGzipJson(tileFile)).value.features, stateBorderVertexKeys);
+  }
+  assert(
+    stateBorderVertexKeys.size === 0,
+    `${quality.name} has ${stateBorderVertexKeys.size} state border vertices that are not on a county border, e.g. ${[...stateBorderVertexKeys][0]}.`
+  );
+
+  assert(seenStateBoundaryIds.size > 0, `${quality.name} contains no state boundaries.`);
+  assert(
+    seenStateBoundaryIds.size === quality.stateBoundaryCount,
+    `${quality.name} manifest says ${quality.stateBoundaryCount} state boundaries, found ${seenStateBoundaryIds.size}.`
   );
   assert(
     compressedBytes === quality.compressedBytes,
@@ -115,6 +196,10 @@ async function main() {
   assert(manifest.schemaVersion === 1, 'Unsupported manifest schema version.');
   assert(manifest.placeCategory === 'us-county', 'Manifest place category must be us-county.');
   assert(manifest.vintage === source.sourceVintage, 'Manifest vintage does not match the selected source.');
+  assert(
+    manifest.artifactRevision === source.artifactRevision,
+    `Manifest artifact revision ${manifest.artifactRevision} does not match the expected revision ${source.artifactRevision}.`
+  );
   assert(Array.isArray(manifest.qualityBuckets), 'Manifest does not declare quality buckets.');
 
   const { compressed: catalogCompressed, value: catalog } = await readGzipJson(paths.catalogPath);

@@ -23,6 +23,7 @@ import {
   toCountyFeature,
   writeJson,
 } from './lib.mjs';
+import { buildStateBoundaryFeatures, stateBoundaryChunkVertexLimit } from './state-boundaries.mjs';
 
 const topologyQuantization = 10_000_000;
 
@@ -117,7 +118,20 @@ async function buildQualityArtifacts(stagingDirectory, presimplifiedTopology, qu
     throw new Error(`Expected a FeatureCollection for ${qualityBucket.name}.`);
   }
 
+  // Build the state borders from the same simplified arcs as the counties, so
+  // they lie exactly on the county borders at this quality level.
+  const stateBoundaries = buildStateBoundaryFeatures(
+    simplifiedTopology,
+    simplifiedTopology.objects.counties
+  );
+
   const tilesByKey = new Map();
+  const tileForKey = (tileKey) => {
+    if (!tilesByKey.has(tileKey)) {
+      tilesByKey.set(tileKey, { counties: [], stateBoundaries: [] });
+    }
+    return tilesByKey.get(tileKey);
+  };
   for (const county of simplifiedCollection.features) {
     if (!county.geometry) {
       throw new Error(`Simplification removed county ${county.properties?.placeId}.`);
@@ -129,9 +143,17 @@ async function buildQualityArtifacts(stagingDirectory, presimplifiedTopology, qu
     }
 
     for (const tileKey of tileKeys) {
-      const tileFeatures = tilesByKey.get(tileKey) || [];
-      tileFeatures.push(county);
-      tilesByKey.set(tileKey, tileFeatures);
+      tileForKey(tileKey).counties.push(county);
+    }
+  }
+
+  for (const stateBoundary of stateBoundaries) {
+    const tileKeys = tileKeysForFeature(stateBoundary, qualityBucket.indexZoom);
+    if (tileKeys.length === 0) {
+      throw new Error(`State boundary ${stateBoundary.properties.id} was not assigned to a tile.`);
+    }
+    for (const tileKey of tileKeys) {
+      tileForKey(tileKey).stateBoundaries.push(stateBoundary);
     }
   }
 
@@ -139,14 +161,21 @@ async function buildQualityArtifacts(stagingDirectory, presimplifiedTopology, qu
   let uncompressedBytes = 0;
   const tileObjectChecksums = [];
 
-  for (const [tileKey, tileFeatures] of [...tilesByKey.entries()].sort(([left], [right]) =>
+  for (const [tileKey, tile] of [...tilesByKey.entries()].sort(([left], [right]) =>
     left.localeCompare(right)
   )) {
+    const tileFeatures = tile.counties;
     const object = {
       type: 'FeatureCollection',
       features: tileFeatures.sort((left, right) =>
         left.properties.placeId.localeCompare(right.properties.placeId)
       ),
+      stateBoundaries: {
+        type: 'FeatureCollection',
+        features: tile.stateBoundaries.sort((left, right) =>
+          left.properties.id.localeCompare(right.properties.id)
+        ),
+      },
     };
     const relativePath = tileObjectRelativePath(qualityBucket, tileKey);
     const result = await writeGzipJson(path.join(stagingDirectory, 'tiles', relativePath), object);
@@ -163,6 +192,7 @@ async function buildQualityArtifacts(stagingDirectory, presimplifiedTopology, qu
     ...qualityBucket,
     simplificationThreshold: threshold,
     countyCount: simplifiedCollection.features.length,
+    stateBoundaryCount: stateBoundaries.length,
     tileObjectCount: tileObjectChecksums.length,
     compressedBytes,
     uncompressedBytes,
@@ -218,6 +248,8 @@ async function main() {
     format: 'coordinatecommons-us-county-boundaries',
     placeCategory: 'us-county',
     vintage: source.sourceVintage,
+    artifactRevision: source.artifactRevision,
+    stateBoundaryChunkVertexLimit,
     sourceUrl: source.sourceUrl,
     sourceArchiveSha256: await sha256File(paths.archivePath),
     generatedAt: new Date().toISOString(),

@@ -15,6 +15,11 @@ export const countySourceByVintage = {
     archiveName: 'tl_2026_us_county.zip',
     sourceVintage: '2026-01-01',
     expectedCountyCount: 3144,
+    // Artifact revision 2 adds state-border lines to every tile. Published data
+    // is immutable, so it goes to its own prefix rather than overwriting the
+    // revision 1 objects under us-county/2026-01-01.
+    artifactRevision: 2,
+    publishedPrefix: 'us-county/2026-01-01-r2',
   },
 };
 

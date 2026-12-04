@@ -96,7 +96,7 @@ async function main() {
     ]);
   }
 
-  const prefix = `us-county/${source.sourceVintage}`;
+  const prefix = source.publishedPrefix;
   const manifestKey = `${prefix}/manifest.json`;
   if (!dryRun && (await remoteManifestExists(bucket, manifestKey, awsOptions))) {
     throw new Error(
