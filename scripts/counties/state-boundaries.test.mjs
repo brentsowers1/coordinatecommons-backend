@@ -66,13 +66,11 @@ test('produces only borders between counties of different states', () => {
 
   const features = buildStateBoundaryFeatures(sample, sample.objects.counties);
 
-  assert.ok(features.length > 0);
-  for (const border of features) {
-    assert.deepEqual(border.properties.stateFips, ['06', '41']);
-    assert.equal(border.geometry.type, 'LineString');
-    // The shared edge between the 06 counties and the 41 county is y = 1.
-    assert.ok(border.geometry.coordinates.every(([, latitude]) => Math.abs(latitude - 1) < 1e-4));
-  }
+  assert.equal(features.length, 1);
+  assert.deepEqual(features[0].properties.stateFips, ['06', '41']);
+  assert.equal(features[0].geometry.type, 'LineString');
+  // The shared edge runs from (1, 1) to (0, 1); rounding removes the topology quantization error.
+  assert.deepEqual(features[0].geometry.coordinates.map((point) => point.map((value) => Math.round(value * 1e3) / 1e3)), [[1, 1], [0, 1]]);
 });
 
 test('draws state borders from vertices that county polygons also use', () => {
@@ -93,11 +91,13 @@ test('draws state borders from vertices that county polygons also use', () => {
 });
 
 test('gives each piece a stable unique id', () => {
-  const sample = sampleTopology();
+  const squares = [0, 1, 2, 3].flatMap((x) => [square(`06${x}`, '06', x, 0), square(`41${x}`, '41', x, 1)]);
+  const sample = topology({ counties: { type: 'FeatureCollection', features: squares } }, 1e6);
 
   const features = buildStateBoundaryFeatures(sample, sample.objects.counties, 2);
   const ids = features.map((border) => border.properties.id);
 
+  assert.ok(ids.length > 1);
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(ids.every((id) => /^06-41\/\d+\/\d+$/.test(id)));
   assert.deepEqual(ids, buildStateBoundaryFeatures(sample, sample.objects.counties, 2).map((border) => border.properties.id));

@@ -30,7 +30,7 @@ test('accepts either GNU-style or PowerShell-style script options', () => {
   assert.equal(parseArguments(['-vintage', '2026']).get('vintage'), '2026');
 });
 
-test('uses coarse-to-precise simplification tiers without source-level tile duplication', () => {
+test('defines the quality buckets with their index zoom and weight quantile', () => {
   assert.deepEqual(
     qualityBuckets.map((bucket) => [bucket.name, bucket.indexZoom, bucket.weightQuantile]),
     [
@@ -97,7 +97,7 @@ test('excludes a territory feature without accepting it into the tile dataset', 
   assert.equal(county, null);
 });
 
-test('assigns a normal county feature to a bounded set of map tiles', () => {
+test('assigns a normal county feature to exactly one map tile', () => {
   const county = polygonFeature([
     [-123, 37],
     [-122, 37],
@@ -107,9 +107,7 @@ test('assigns a normal county feature to a bounded set of map tiles', () => {
   ]);
   const tileKeys = tileKeysForFeature(county, 4);
 
-  assert.ok(tileKeys.length > 0);
-  assert.ok(tileKeys.length < 10);
-  assert.ok(tileKeys.every((key) => /^x\d+\/y\d+$/.test(key)));
+  assert.deepEqual(tileKeys, ['x2/y6']);
 });
 
 test('represents anti-meridian county coverage as two small ranges, not a world-spanning range', () => {
@@ -127,8 +125,5 @@ test('represents anti-meridian county coverage as two small ranges, not a world-
     [179, 180],
     [-180, -179],
   ]);
-  assert.ok(tileKeys.length > 0);
-  assert.ok(tileKeys.length < 10);
-  assert.ok(tileKeys.some((key) => key.startsWith('x0/')));
-  assert.ok(tileKeys.some((key) => key.startsWith('x15/')));
+  assert.deepEqual(tileKeys, ['x0/y5', 'x15/y5']);
 });
