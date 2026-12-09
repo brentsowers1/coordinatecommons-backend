@@ -4,8 +4,16 @@ From a technical perspective - this repo is a collection of lambda functions for
 
 To read more about me, visit https://www.coordinatecommons.com.
 
-## US county boundaries
+## Place boundaries
 
-The county-boundary Lambda source, data-build tooling, and [technical design](docs/us-county-boundaries-design.md) are maintained here.
+The boundary data build for counties, states and countries lives in `scripts/boundaries/`; see the [technical design](docs/place-boundaries-design.md). Canadian provinces are not built for now.
+
+```bash
+npm install
+npm run boundaries:download   # pinned sources into generated/boundaries/sources/
+npm run boundaries:build      # the release in scripts/boundaries/config.mjs
+npm test
+```
+
 
 Deployment scripts, SAM/CloudFormation configuration, the deployment runbook, and operational verification are maintained in the sibling `coordinatecommons-backend-deployment` repository.
