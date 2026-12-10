@@ -1,12 +1,12 @@
 # Place Boundaries: Technical Design
 
-**Status:** Approved design. Build pipeline implemented; Lambda, deployment and frontend not started. Canadian provinces are not built for now (their borders do not work yet); their source and adapter are kept, and adding the category back to `config.mjs` builds them again.
+**Status:** Approved design. Build pipeline, `GetPlaceBoundaries` Lambda and SAM template implemented; publishing, deployment scripts and frontend not started. Canadian provinces are deferred: the backend does not build them (their borders do not work yet; the source and adapter are kept, and adding the category back to `config.mjs` builds them again), and the frontend removes them (see Frontend).
 **Last updated:** 2026-12-08
 
 Coordinate Commons draws four place categories on its map: US counties, US
 states, Canadian provinces and countries. This document describes how all four
 are built, stored, served and drawn by one system. It replaces the county-only
-design in `us-county-boundaries-design.md` and the static GeoJSON files the
+design (and its `GetCountyBoundaries` Lambda) and the static GeoJSON files the
 frontend used for states, provinces and countries. Those files used Natural
 Earth 1:50m geometry at every zoom level, so borders were visibly wrong when
 zoomed in.
@@ -30,7 +30,7 @@ need to be preserved.
 
 | Topic | Decision |
 | --- | --- |
-| Categories | `us-county`, `us-state`, `canada-state`, `country`. |
+| Categories | `us-county`, `us-state`, `country`. `canada-state` is deferred in both the backend and the frontend. |
 | Shapes | Fills are cut at tile edges and drawn without an outline. Borders are separate lines taken from the shared edges of the simplified shapes, including coastlines. |
 | Hover | Fill opacity only, for every category. |
 | County and state source | Census TIGER/Line 2026 counties (`tl_2026_us_county.zip`), 50 states plus DC. States are merged from their counties, so they include water areas (for example the Great Lakes), exactly as counties do. |
@@ -117,12 +117,18 @@ weights are Visvalingam triangle areas measured in Web Mercator pixels, so one
 rule works for every category: a vertex is removed when it adds less than
 `simplificationAreaPixels` (4) square pixels at the detail zoom.
 
-Simplification never removes the ends of an arc, but a ring of one or two
-arcs (an island, an enclave such as the Vatican) has fewer than three of them
-and could collapse. The strongest other vertices of such a ring get the ring's
+Simplification never removes the ends of an arc, but a ring whose arcs have
+fewer than three distinct ends (an island, an enclave such as the Vatican, or
+Charlottesville, whose ring is a loop plus an out-and-back arc from the same
+point) could collapse. The strongest other vertices of such a ring get the ring's
 own area as their weight, so a ring stays at least a triangle while it is at
-least the threshold in size. Every ring is kept at a category's finest tier, so
-every place can be found when zoomed in.
+least the threshold in size. Every ring is kept at a category's finest tier.
+
+The largest ring of every unit is never removed, so every place has a shape
+at every tier, even where it is smaller than a pixel. Without this, Hawaii was
+missing from the state map at zooms 0 to 2 (the Big Island is about 2 square
+pixels at zoom 1), as were 84 countries at zooms 0 to 2 and 5 Virginia
+independent cities at zooms 5 to 6.
 
 Coordinates are rounded to a tenth of a pixel at the detail zoom (3 decimal
 places at zoom 4, 6 at zoom 16).
@@ -204,7 +210,7 @@ Manifest:
   "release": "2026-r1",
   "generatedAt": "...",
   "sources": [{ "name": "tigerCounties", "url": "...", "sha256": "..." }],
-  "limits": { "bufferRatio": 0.25, "maximumTileObjects": 64, "maximumResponseBytes": 3000000 },
+  "limits": { "bufferRatio": 0.25, "maximumTileObjects": 64, "maximumResponseBytes": 4000000 },
   "categories": {
     "us-state": {
       "minimumZoom": 0,
@@ -228,7 +234,7 @@ The Lambda reads tiers and limits from the manifest, so they have one source.
 | --- | --- |
 | `us-county` | 5–6→5, 7–8→7, 9–10→8, 11–12→8, 13–14→9, 15–18→10 |
 | `us-state` | 0–2→0, 3–4→2, then the county tiers |
-| `canada-state` | 0–2→0, 3–4→2, 5–6→4, 7–8→6, 9–10→8, 11–18→10 |
+| `canada-state` (deferred, last used) | 0–2→0, 3–4→2, 5–6→4, 7–8→6, 9–10→8, 11–18→10 |
 | `country` | 0–2→0, 3–4→2, 5–6→4, 7–8→5, 9–18→6 |
 
 The last tier of each category ends where its source runs out of detail
@@ -248,7 +254,7 @@ The build checks its output as it goes and writes nothing if a check fails
 - IDs are unique and in the source's format; every place in a tile is in the
   catalog;
 - cutting keeps each place's area (pieces against the uncut shape);
-- every catalog place has area at its category's finest tier;
+- every catalog place has area at every tier;
 - no source ring crosses the antimeridian, and no arc borders more than two
   areas;
 - tiers are contiguous and reach zoom 18;
@@ -284,16 +290,26 @@ CORS preflight is handled by the existing `HandleCorsPreflight` function.
 3. Validate finite bounds, Web Mercator latitude limits, `-180..180`
    longitude, and an integer zoom within the category's tiers (otherwise 400
    or 422).
-4. Add the manifest's `bufferRatio` (25%) on every side, split across the
-   antimeridian if needed, and list the covering tiles at the tier's index
-   zoom.
+4. Add the manifest's `bufferRatio` (25%) on every side, measured in Web
+   Mercator pixels as the build's sizing check does, split across the
+   antimeridian if needed (a view whose `east` is less than its `west` crosses
+   it), and list the covering tiles at the tier's index zoom.
 5. Reject more than the manifest's `maximumTileObjects` tiles or a body over
    its `maximumResponseBytes` with 422. The build guarantees neither happens
    for the app's map, so these only stop unusual requests.
 6. Read the tiles (missing tiles are empty), join each place's fill pieces
-   into one `MultiPolygon` by concatenating coordinates, and concatenate the
-   border pieces. Tiles never repeat geometry, so nothing is de-duplicated.
-7. Cache the manifest and recently read tiles in the warm Lambda.
+   into one `MultiPolygon` by concatenating coordinates, and join border
+   pieces with the same `placeIds` and `parentBorder` into one
+   `MultiLineString`. Tiles never repeat geometry, so nothing is
+   de-duplicated.
+7. Cache the manifest (for the life of the Lambda, since a release never
+   changes) and recently read tiles, including missing ones, up to about 50 MB
+   of tile JSON, in the warm Lambda.
+8. Return plain JSON. API Gateway compresses it (the REST API's
+   `MinimumCompressionSize`) for clients that send `Accept-Encoding: gzip`,
+   as browsers do. County responses at zooms 5 to 8 are up to about 3.3 MB of
+   JSON, under Lambda's 6 MB response cap, and compress to roughly 13% (about
+   0.4 MB).
 
 There are no width or height limits; tile count and byte limits bound the work.
 
@@ -313,37 +329,76 @@ There are no width or height limits; tile count and byte limits bound the work.
 }
 ```
 
-The client may reuse a response while the map zoom is within
-`minimumZoom..maximumZoom` and the visible bounds are inside `coverage`.
+`coverage` is the area of the whole tiles read, which contains the buffered
+view; a view across the antimeridian has two longitude segments. The client
+may reuse a response while the map zoom is within `minimumZoom..maximumZoom`
+and the visible bounds are inside `coverage`.
 
 Errors are `{ "Error": "<safe message>" }` with no S3 keys or exception
 details.
 
 ## Infrastructure (deployment repository)
 
-- `PlaceBoundariesFunction` and its log group replace `CountyBoundariesFunction`.
-- Parameter `BoundaryRelease` replaces `BoundaryPrefix`; the Lambda reads
-  `releases/<BoundaryRelease>/`.
+- `PlaceBoundariesFunction` (handler `lambdas/GetPlaceBoundaries/index.handler`)
+  and its log group replace `CountyBoundariesFunction`. Environment:
+  `BOUNDARY_BUCKET`, `BOUNDARY_RELEASE` and `ALLOWED_ORIGINS`.
+- Parameter `BoundaryRelease` (default `2026-r1`, also set in `samconfig.toml`)
+  replaces `BoundaryPrefix`; the Lambda reads `releases/<BoundaryRelease>/`.
 - IAM: `s3:GetObject` on `releases/*` and `s3:ListBucket` on the bucket (so a
   missing tile is a 404, not AccessDenied).
 - Routes `GET /place-boundaries/{placeCategory}` and the matching `OPTIONS`
   route on the preflight function. The `/county-boundaries` routes are removed.
 - Output `PlaceBoundariesEndpoint` replaces `CountyBoundariesEndpoint`.
+- The REST API keeps `MinimumCompressionSize: 1024`, which compresses the
+  boundary responses. No binary media types are needed.
+- The bucket keeps its logical ID `CountyBoundaryBucket` and output
+  `CountyBoundaryBucketName`; renaming the logical ID would replace the bucket.
 - Throttling (10 req/s, burst 20) and the WAF rule (300 requests per IP per
   5 minutes) are unchanged.
+
+### Publishing and scripts
+
+`scripts/publish-boundaries.sh <release>` (Bash, AWS profile
+`coordinatecommons`, `us-east-1`, stack-owned boundary bucket):
+
+1. Refuse a directory that is not `generated/boundaries/<release>` (for
+   example `<release>-partial`) or whose `manifest.json` names another release.
+2. Run `sha256sum -c SHA256SUMS` in the release directory.
+3. Refuse if `releases/<release>/manifest.json` already exists in the bucket.
+4. Upload everything except `manifest.json`, then upload `manifest.json` last,
+   so a release without a manifest is never served. Tiles are uploaded as the
+   gzip files they are; only the Lambda reads them.
+
+Other deployment-repository scripts and documents:
+
+- `copy-county-boundaries.sh` is obsolete and is removed.
+- `verify-county-endpoint.sh` becomes a check of
+  `/place-boundaries/{placeCategory}` for each built category.
+- `delete-county-data-prefix.sh` becomes release-aware and refuses the release
+  the stack serves. It is also used, with explicit approval, to delete the old
+  `us-county/*` prefixes.
+- `docs/county-boundaries-runbook.md` is replaced by a place-boundaries
+  runbook; `docs/current-state.md` is updated.
+
+Every AWS command, and executing the change set, needs the user's approval
+first; the change set is shown to the user before it runs.
 
 ## Frontend
 
 | Area | Design |
 | --- | --- |
-| Catalogs | Release catalogs are committed to `src/data/catalogs/<category>.json`. They replace `staticPlaceIds.js` and the hand-kept table in `usStateCounties.js`. Totals are catalog lengths; counties per state come from grouping by `parentId`. |
+| Catalogs | `generated/boundaries/<release>/<category>/catalog.json` from the backend build are copied unchanged to the frontend's `src/data/catalogs/<category>.json` and committed. They replace `staticPlaceIds.js` and the hand-kept table in `usStateCounties.js`. Totals are catalog lengths; counties per state come from grouping by `parentId`; "County, ST" labels use the state catalog's `abbreviation`. |
+| Place IDs | New IDs everywhere, including e2e specs and guest marks: state FIPS (`06`, not `CA`), county GEOID, Natural Earth `ADM0_A3` for countries. Old saved records with old IDs are ignored. |
+| Config | Environment variable `PLACE_BOUNDARIES_API_URL` (the stack's `PlaceBoundariesEndpoint` output) replaces `COUNTY_BOUNDARIES_API_URL`, in `.env`, `.env.example` and `src/config.js`. |
+| Response | `features` holds one fill per place, `borders` the line pieces, and `metadata.minimumZoom`, `maximumZoom` and `coverage` decide when a cached response can be reused. API Gateway gzip-compresses the body; the browser decodes it. |
 | Categories | `placeCategories.js` gives every category the same shape. `boundaryAssetPath` and the `placeIds: null` case are removed. |
 | Loader | `useViewportPlaceBoundaries(map, placeCategory)` replaces `usePlaceBoundariesLoader` and `useViewportCountyBoundaries`. It debounces idle events, aborts superseded requests, ignores stale responses and keeps a cache per category. |
 | API client | `fetchPlaceBoundaries(placeCategory, viewport, signal)`; config `placeBoundariesApiUrl`. |
 | Fills | `PlaceBoundaryOverlay` draws fills with no outline and one hover style (fill opacity). One feature per place, as today. |
 | Lines | `BoundaryLineOverlay` draws `borders` on a second, non-clickable `google.maps.Data` layer: weight 3 for `parentBorder` lines, weight 1 otherwise. It replaces `StateOutlineOverlay`. |
 | MapView | One path for every category. Minimum zoom comes from the catalog. Zoom prompt, loading and error text use the category's noun. |
-| Lists | States, provinces and countries list every catalog place. Counties keep the viewport-only list capped at 50 rows. |
+| Lists | States and countries list every catalog place. Counties keep the viewport-only list capped at 50 rows. |
+| Canadian provinces | Removed from the frontend until provinces are built: the `canada-state` category, the `/canadian-provinces` route, its My Page row, "provinces" in the guest save prompt, and `public/data/canadaProvinceBoundaries.geojson.json`. Saved `canada-state` visit records and guest marks are ignored. Adding provinces back later means building them in the backend, copying their catalog and adding the category again. |
 | Removed | `public/data/*.geojson.json`, `placeBoundaries.js`, the county 422 split-and-retry code, `countyQualityBucketForZoom`. |
 
 ## Cutover

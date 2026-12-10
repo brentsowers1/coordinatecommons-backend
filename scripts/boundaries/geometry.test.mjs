@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { merge } from 'topojson-client';
 import { topology } from 'topojson-server';
+import { presimplify, simplify } from 'topojson-simplify';
 import {
   arcSides,
   borderLines,
@@ -10,6 +12,7 @@ import {
   largestWindowSum,
   mercatorTriangleArea,
   polygonsArea,
+  protectSmallRings,
   withoutWorldEdges,
 } from './geometry.mjs';
 
@@ -24,6 +27,42 @@ const square = (west, south, size) => [
 test('a vertex weight is its triangle area in zoom-0 pixels', () => {
   const pixel = 360 / 256;
   assert.ok(Math.abs(mercatorTriangleArea([[0, 0], [pixel, 0], [0, pixel]]) - 0.5) < 0.01);
+});
+
+test('a place keeps its largest island however coarse the simplification', () => {
+  // One place made of two islands, each a ring of a single arc.
+  const islands = {
+    type: 'Feature',
+    properties: {},
+    geometry: { type: 'MultiPolygon', coordinates: [[square(0, 0, 0.2)], [square(1, 0, 0.1)]] },
+  };
+  const presimplified = presimplify(topology({ units: { type: 'FeatureCollection', features: [islands] } }, 1e6), mercatorTriangleArea);
+  protectSmallRings(presimplified, 1e-9);
+
+  // A threshold far larger than either island.
+  const simplified = simplify(presimplified, 1);
+
+  const polygons = merge(simplified, simplified.objects.units.geometries).coordinates;
+  const withArea = polygons.filter((polygon) => polygonsArea([polygon]) > 0);
+  assert.equal(withArea.length, 1);
+  assert.ok(withArea[0][0].every(([longitude]) => longitude <= 0.2));
+});
+
+test('a ring whose two arcs end at the same point still keeps a triangle', () => {
+  // A loop and an out-and-back spike, both starting and ending at the origin.
+  const presimplified = {
+    type: 'Topology',
+    arcs: [
+      [[0, 0, Infinity], [0, 0.001, 0], [0, 0, Infinity]],
+      [[0, 0, Infinity], [0.1, 0, 0.3], [0.1, 0.1, 0.2], [0, 0.1, 0.1], [0, 0, Infinity]],
+    ],
+    objects: { units: { type: 'GeometryCollection', geometries: [{ type: 'Polygon', arcs: [[0, 1]] }] } },
+  };
+  protectSmallRings(presimplified, 1e-9);
+
+  const simplified = simplify(presimplified, 1);
+
+  assert.ok(polygonsArea(merge(simplified, simplified.objects.units.geometries).coordinates) > 0);
 });
 
 test('clips a ring to a box and drops one outside it', () => {

@@ -21,26 +21,39 @@ function ringsOf(geometry) {
 
 /**
  * Stops small rings, such as islands and enclaves, from vanishing while they
- * are big enough to see. Simplification never removes arc ends, but a ring of
- * one or two arcs has fewer than three of them, so it can collapse to a line
+ * are big enough to see. Simplification never removes arc ends, but a ring
+ * whose arcs have fewer than three distinct ends can collapse to a line
  * however large it is. Its strongest other vertices get the ring's own area as
  * their weight, so the ring stays at least a triangle until the ring itself is
  * smaller than the simplification threshold. They get at least
  * `minimumWeight`, the finest tier's threshold, so every ring exists at the
- * finest tier and every place can be found there. Changes `presimplified` in
- * place.
+ * finest tier.
+ *
+ * The largest ring of every unit is never simplified away, so every place
+ * (made of whole units) has a shape at every tier, even when it is smaller
+ * than a pixel there (Hawaii at zoom 1, the Vatican). Changes `presimplified`
+ * in place.
  */
 export function protectSmallRings(presimplified, minimumWeight) {
   const arcPoints = (arc) => (arc < 0 ? [...presimplified.arcs[~arc]].reverse() : presimplified.arcs[arc]);
+  // Arc ends are always kept, but several arcs of a ring can end at the same
+  // point (TIGER has out-and-back arcs), so count distinct ends.
+  const keptCorners = (ring) => new Set(ring.map((arc) => arcPoints(arc)[0].slice(0, 2).join(','))).size;
   for (const geometry of Object.values(presimplified.objects).flatMap(({ geometries }) => geometries)) {
-    for (const ring of ringsOf(geometry).filter((candidate) => candidate.length < 3)) {
-      const area = ringArea(ring.flatMap(arcPoints).map(mercatorPixel));
+    const rings = ringsOf(geometry).map((ring) => ({ ring, area: ringArea(ring.flatMap(arcPoints).map(mercatorPixel)) }));
+    const largest = rings.reduce((best, candidate) => (best && best.area >= candidate.area ? best : candidate), null);
+    for (const { ring, area } of rings) {
+      const needed = 3 - keptCorners(ring);
+      if (needed <= 0) {
+        continue;
+      }
+      const weight = ring === largest.ring ? Infinity : Math.max(area, minimumWeight);
       ring
         .flatMap((arc) => arcPoints(arc).slice(1, -1))
         .sort((left, right) => right[2] - left[2])
-        .slice(0, 3 - ring.length)
+        .slice(0, needed)
         .forEach((point) => {
-          point[2] = Math.max(point[2], area, minimumWeight);
+          point[2] = Math.max(point[2], weight);
         });
     }
   }

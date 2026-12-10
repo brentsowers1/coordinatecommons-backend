@@ -3,8 +3,8 @@
 // into generated/boundaries/<release>-partial/, which is never published.
 //
 // The build checks its own output as it goes and writes nothing if a check
-// fails: cut pieces must keep each place's area, every place must exist at the
-// finest tier, and no viewport may exceed the Lambda's limits.
+// fails: cut pieces must keep each place's area, every place must exist at
+// every tier, and no viewport may exceed the Lambda's limits.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -192,11 +192,12 @@ async function buildSource(writer, sourceName, sourceCategories) {
     }
     const tiers = [];
     for (const tier of category.tiers) {
-      tiers.push(await buildTier(writer, category, tier, simplifiedFor(detailZoom(tier)), sides, catalogIds));
-    }
-    const missing = places.filter(({ placeId }) => !tiers[tiers.length - 1].placesWithArea.has(placeId));
-    if (missing.length > 0) {
-      throw new Error(`${category.placeCategory} has no area at its finest tier for ${missing.map(({ placeId }) => placeId).join(', ')}.`);
+      const built = await buildTier(writer, category, tier, simplifiedFor(detailZoom(tier)), sides, catalogIds);
+      const missing = places.filter(({ placeId }) => !built.placesWithArea.has(placeId));
+      if (missing.length > 0) {
+        throw new Error(`${category.placeCategory} ${built.name} has no area for ${missing.map(({ placeId }) => placeId).join(', ')}.`);
+      }
+      tiers.push(built);
     }
     const minimumZoom = category.tiers[0].minimumZoom;
     await writer.writeJson(`${category.placeCategory}/catalog.json`, { placeCategory: category.placeCategory, release, minimumZoom, places });
