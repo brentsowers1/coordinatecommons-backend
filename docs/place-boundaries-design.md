@@ -1,6 +1,6 @@
 # Place Boundaries: Technical Design
 
-**Status:** Approved design. Build pipeline, `GetPlaceBoundaries` Lambda and SAM template implemented; publishing, deployment scripts and frontend not started. Canadian provinces are deferred: the backend does not build them (their borders do not work yet; the source and adapter are kept, and adding the category back to `config.mjs` builds them again), and the frontend removes them (see Frontend).
+**Status:** Approved design. Build pipeline, `GetPlaceBoundaries` Lambda, SAM template, and publishing and deployment scripts implemented; `2026-r1` not yet published or deployed; frontend not started. Canadian provinces are deferred: the backend does not build them (their borders do not work yet; the source and adapter are kept, and adding the category back to `config.mjs` builds them again), and the frontend removes them (see Frontend).
 **Last updated:** 2026-12-08
 
 Coordinate Commons draws four place categories on its map: US counties, US
@@ -372,13 +372,14 @@ details.
 Other deployment-repository scripts and documents:
 
 - `copy-county-boundaries.sh` is obsolete and is removed.
-- `verify-county-endpoint.sh` becomes a check of
-  `/place-boundaries/{placeCategory}` for each built category.
-- `delete-county-data-prefix.sh` becomes release-aware and refuses the release
-  the stack serves. It is also used, with explicit approval, to delete the old
-  `us-county/*` prefixes.
-- `docs/county-boundaries-runbook.md` is replaced by a place-boundaries
-  runbook; `docs/current-state.md` is updated.
+- `verify-place-boundaries.sh` (replacing `verify-county-endpoint.sh`) checks
+  `/place-boundaries/{placeCategory}` for each built category: CORS,
+  compression, response shape, and 403 for an unapproved origin.
+- `delete-boundary-data.sh` (replacing `delete-county-data-prefix.sh`) is
+  release-aware and refuses the release the stack serves. It is also used,
+  with explicit approval, to delete the old `us-county/*` prefixes.
+- `docs/place-boundaries-runbook.md` replaces
+  `docs/county-boundaries-runbook.md`; `docs/current-state.md` is updated.
 
 Every AWS command, and executing the change set, needs the user's approval
 first; the change set is shown to the user before it runs.
@@ -410,8 +411,8 @@ first; the change set is shown to the user before it runs.
 5. Old visit records and guest marks with old state and country IDs no longer
    match any catalog and are ignored. They may be deleted from the dev table
    with explicit approval.
-6. With explicit approval, delete the old `us-county/*` prefixes using a
-   release-aware version of `delete-county-data-prefix.sh`.
+6. With explicit approval, delete the old `us-county/*` prefixes with
+   `delete-boundary-data.sh`.
 
 ## Testing
 
