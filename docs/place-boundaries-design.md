@@ -1,6 +1,6 @@
 # Place Boundaries: Technical Design
 
-**Status:** Approved design. Build pipeline, `GetPlaceBoundaries` Lambda, SAM template, and publishing and deployment scripts implemented; `2026-r1` not yet published or deployed; frontend not started. Canadian provinces are deferred: the backend does not build them (their borders do not work yet; the source and adapter are kept, and adding the category back to `config.mjs` builds them again), and the frontend removes them (see Frontend).
+**Status:** Implemented. Build pipeline, `GetPlaceBoundaries` Lambda, SAM template, publishing and deployment scripts, and frontend are done; release `2026-r1` was published and deployed on 2026-12-10, and the frontend e2e suite passes against it. Old visit records whose place IDs are not in the catalogs were removed from the visits table. Canadian provinces are deferred: the backend does not build them (their borders do not work yet; the source and adapter are kept, and adding the category back to `config.mjs` builds them again), and the frontend removes them (see Frontend).
 **Last updated:** 2026-12-08
 
 Coordinate Commons draws four place categories on its map: US counties, US
@@ -405,14 +405,14 @@ first; the change set is shown to the user before it runs.
 ## Cutover
 
 1. Fill-seam check on state tiers (done; see Risks).
-2. Build and publish `releases/2026-r1`.
-3. Deploy the stack after reviewing its change set.
-4. Merge the frontend.
-5. Old visit records and guest marks with old state and country IDs no longer
-   match any catalog and are ignored. They may be deleted from the dev table
-   with explicit approval.
-6. With explicit approval, delete the old `us-county/*` prefixes with
-   `delete-boundary-data.sh`.
+2. Build and publish `releases/2026-r1` (done 2026-12-10).
+3. Deploy the stack after reviewing its change set (done 2026-12-10).
+4. Merge the frontend (done; e2e passes).
+5. Old visit records with IDs not in the catalogs (two-letter state codes and
+   `canada-state`) were removed from the visits table (done). Guest marks in
+   browsers' local storage with old IDs are ignored.
+6. Delete the old `us-county/*` data in the boundary bucket with
+   `delete-boundary-data.sh` (done 2026-12-10).
 
 ## Testing
 
