@@ -1,6 +1,6 @@
 # Place Boundaries: Technical Design
 
-**Status:** Implemented. Build pipeline, `GetPlaceBoundaries` Lambda, SAM template, publishing and deployment scripts, and frontend are done; release `2026-r1` was published and deployed on 2026-12-10, and the frontend e2e suite passes against it. Old visit records whose place IDs are not in the catalogs were removed from the visits table. Canadian provinces are deferred: the backend does not build them (their borders do not work yet; the source and adapter are kept, and adding the category back to `config.mjs` builds them again), and the frontend removes them (see Frontend).
+**Status:** Implemented. Build pipeline, `GetPlaceBoundaries` Lambda, SAM template, publishing and deployment scripts, and frontend are done; release `2026-r1` was published and deployed on 2026-12-10, and the frontend e2e suite passes against it. Release `2026-r2` (state and country zooms 0–2 use the zoom 3–4 geometry) was published and deployed on 2026-12-24. Old visit records whose place IDs are not in the catalogs were removed from the visits table. Canadian provinces are deferred: the backend does not build them (their borders do not work yet; the source and adapter are kept, and adding the category back to `config.mjs` builds them again), and the frontend removes them (see Frontend).
 **Last updated:** 2026-12-08
 
 Coordinate Commons draws four place categories on its map: US counties, US
@@ -112,7 +112,10 @@ the state borders on the county map all use the same vertices.
 
 ### Simplification
 
-Each tier keeps detail for its second zoom level (its "detail zoom"). Vertex
+Each tier keeps detail for its "detail zoom", by default its second zoom
+level. The state and country zoom 0–2 tiers use detail zoom 4, the same
+geometry as their zoom 3–4 tiers: simplified for zoom 1, coastlines looked
+jagged at zoom 2. Vertex
 weights are Visvalingam triangle areas measured in Web Mercator pixels, so one
 rule works for every category: a vertex is removed when it adds less than
 `simplificationAreaPixels` (4) square pixels at the detail zoom.
@@ -217,7 +220,7 @@ Manifest:
       "placeCount": 51,
       "tiers": [
         {
-          "name": "zoom-0", "minimumZoom": 0, "maximumZoom": 2, "indexZoom": 0,
+          "name": "zoom-0", "minimumZoom": 0, "maximumZoom": 2, "indexZoom": 0, "detailZoom": 4,
           "tileCount": 1, "compressedBytes": 0, "largestResponseBytes": 0, "viewportTiles": 1
         }
       ]
@@ -233,9 +236,9 @@ The Lambda reads tiers and limits from the manifest, so they have one source.
 | Category | Zoom ranges → index zoom |
 | --- | --- |
 | `us-county` | 5–6→5, 7–8→7, 9–10→8, 11–12→8, 13–14→9, 15–18→10 |
-| `us-state` | 0–2→0, 3–4→2, then the county tiers |
+| `us-state` | 0–2→0 (detail zoom 4), 3–4→2, then the county tiers |
 | `canada-state` (deferred, last used) | 0–2→0, 3–4→2, 5–6→4, 7–8→6, 9–10→8, 11–18→10 |
-| `country` | 0–2→0, 3–4→2, 5–6→4, 7–8→5, 9–18→6 |
+| `country` | 0–2→0 (detail zoom 4), 3–4→2, 5–6→4, 7–8→5, 9–18→6 |
 
 The last tier of each category ends where its source runs out of detail
 (about zoom 16 for TIGER, 9 for Natural Earth 1:10m). Statistics Canada's
@@ -342,7 +345,7 @@ details.
 - `PlaceBoundariesFunction` (handler `lambdas/GetPlaceBoundaries/index.handler`)
   and its log group replace `CountyBoundariesFunction`. Environment:
   `BOUNDARY_BUCKET`, `BOUNDARY_RELEASE` and `ALLOWED_ORIGINS`.
-- Parameter `BoundaryRelease` (default `2026-r1`, also set in `samconfig.toml`)
+- Parameter `BoundaryRelease` (default `2026-r2`, also set in `samconfig.toml`)
   replaces `BoundaryPrefix`; the Lambda reads `releases/<BoundaryRelease>/`.
 - IAM: `s3:GetObject` on `releases/*` and `s3:ListBucket` on the bucket (so a
   missing tile is a 404, not AccessDenied).

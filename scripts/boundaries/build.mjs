@@ -49,10 +49,6 @@ function assertNoAntimeridianCrossing(units) {
   }
 }
 
-/** The zoom a tier keeps detail for: its second zoom level. */
-function detailZoom(tier) {
-  return tier.minimumZoom + 1;
-}
 
 /** Tiles in each direction that a padded viewport at the tier's lowest zoom can touch. */
 function viewportTileSpan(tier) {
@@ -105,7 +101,7 @@ async function buildTier(writer, category, tier, simplified, sides, catalogIds) 
     return tiles.get(key);
   };
 
-  const decimals = decimalsForZoom(detailZoom(tier));
+  const decimals = decimalsForZoom(tier.detailZoom);
   const worldBounds = tileBounds(0, 0, 0);
   const placesWithArea = new Set();
   for (const [placeId, geometries] of geometriesByPlace) {
@@ -170,7 +166,7 @@ async function buildSource(writer, sourceName, sourceCategories) {
     mercatorTriangleArea
   );
   const weightThreshold = (zoom) => simplificationAreaPixels / 4 ** zoom;
-  const finestZoom = Math.max(...sourceCategories.flatMap(({ tiers }) => tiers.map(detailZoom)));
+  const finestZoom = Math.max(...sourceCategories.flatMap(({ tiers }) => tiers.map(({ detailZoom }) => detailZoom)));
   protectSmallRings(presimplified, weightThreshold(finestZoom));
   const sides = arcSides(presimplified.objects.units);
   // Tiers of different categories that keep detail for the same zoom share
@@ -192,7 +188,7 @@ async function buildSource(writer, sourceName, sourceCategories) {
     }
     const tiers = [];
     for (const tier of category.tiers) {
-      const built = await buildTier(writer, category, tier, simplifiedFor(detailZoom(tier)), sides, catalogIds);
+      const built = await buildTier(writer, category, tier, simplifiedFor(tier.detailZoom), sides, catalogIds);
       const missing = places.filter(({ placeId }) => !built.placesWithArea.has(placeId));
       if (missing.length > 0) {
         throw new Error(`${category.placeCategory} ${built.name} has no area for ${missing.map(({ placeId }) => placeId).join(', ')}.`);

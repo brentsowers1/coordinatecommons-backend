@@ -1,7 +1,7 @@
 // Everything that decides what a boundary release contains. Published releases
 // are immutable, so changing anything here means a new `release` name.
 
-export const release = '2026-r1';
+export const release = '2026-r2';
 
 /**
  * Pinned source files. `sha256` is the checksum of the downloaded file; the
@@ -75,8 +75,8 @@ export const naturalEarthExclude = new Set([
 
 /**
  * A tier serves map zooms `minimumZoom..maximumZoom` from tiles at
- * `indexZoom`. Geometry is simplified for the tier's second zoom level:
- * a vertex is removed when the area it adds is under
+ * `indexZoom`. Geometry is simplified for the tier's `detailZoom`, by default
+ * its second zoom level: a vertex is removed when the area it adds is under
  * `simplificationAreaPixels` screen pixels at that zoom.
  *
  * `indexZoom` trades tile count against response size. A response covers
@@ -85,13 +85,16 @@ export const naturalEarthExclude = new Set([
  */
 export const simplificationAreaPixels = 4;
 
-const tier = (minimumZoom, maximumZoom, indexZoom) => ({ minimumZoom, maximumZoom, indexZoom });
+const tier = (minimumZoom, maximumZoom, indexZoom, detailZoom = minimumZoom + 1) => ({
+  minimumZoom, maximumZoom, indexZoom, detailZoom,
+});
 
 // Census counties hold detail to about zoom 16. At zooms 5 to 8 a viewport
 // holds thousands of counties, so small index tiles keep the response close
-// to the visible area.
+// to the visible area. Zooms 0 to 2 use the zoom 3 to 4 geometry:
+// simplified for zoom 1, coastlines looked jagged at zoom 2.
 const usTiers = [
-  tier(0, 2, 0), tier(3, 4, 2), tier(5, 6, 5), tier(7, 8, 7), tier(9, 10, 8),
+  tier(0, 2, 0, 4), tier(3, 4, 2), tier(5, 6, 5), tier(7, 8, 7), tier(9, 10, 8),
   tier(11, 12, 8), tier(13, 14, 9), tier(15, 18, 10),
 ];
 
@@ -113,10 +116,11 @@ export const categories = [
   // for now: their borders do not work yet. The source and its adapter are
   // kept; add the category back here to build them again.
   {
-    // Natural Earth 1:10m has no detail beyond about zoom 9.
+    // Natural Earth 1:10m has no detail beyond about zoom 9. Zooms 0 to 2
+    // use the zoom 3 to 4 geometry, as for states.
     placeCategory: 'country',
     source: 'naturalEarthCountries',
-    tiers: [tier(0, 2, 0), tier(3, 4, 2), tier(5, 6, 4), tier(7, 8, 5), tier(9, 18, 6)],
+    tiers: [tier(0, 2, 0, 4), tier(3, 4, 2), tier(5, 6, 4), tier(7, 8, 5), tier(9, 18, 6)],
   },
 ];
 
