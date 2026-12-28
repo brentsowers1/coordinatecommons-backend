@@ -12,6 +12,7 @@ const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib
 
 const ddbClient = new DynamoDBClient({});
 const ddb = DynamoDBDocumentClient.from(ddbClient);
+const placesVisitedTableName = process.env.PLACES_VISITED_TABLE || 'PlacesVisited';
 
 exports.handler = async (event) => {
   try {
@@ -92,7 +93,7 @@ const errorResponse = (errorMessage) => {
 
 const getPlacesVisited = (userId, placeType) => {
   return ddb.send(new GetCommand({
-    TableName: 'PlacesVisited',
+    TableName: placesVisitedTableName,
     Key: {
       UserId: userId,
       PlaceType: placeType
@@ -103,7 +104,7 @@ const getPlacesVisited = (userId, placeType) => {
 
 const writeNewPlacesVisitedDocument = (userId, placeType, placeId) => {
   return ddb.send(new PutCommand({
-    TableName: 'PlacesVisited',
+    TableName: placesVisitedTableName,
     Item: {
       UserId: userId,
       PlaceType: placeType,
@@ -119,7 +120,7 @@ const writeNewPlacesVisitedDocument = (userId, placeType, placeId) => {
 const updatePlacesVisitedDocument = (newDocument) => {
   newDocument.UpdatedAt = new Date().toISOString();
   return ddb.send(new PutCommand({
-    TableName: 'PlacesVisited',
+    TableName: placesVisitedTableName,
     Item: newDocument
   }));
 }

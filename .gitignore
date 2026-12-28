@@ -102,3 +102,6 @@ dist
 
 # TernJS port file
 .tern-port
+
+# Generated Census source archives, intermediate geometry, and county tiles
+generated/

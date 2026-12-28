@@ -1,0 +1,22 @@
+{
+  "name": "coordinatecommons-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Operational tooling and Lambda tests for Coordinate Commons.",
+  "scripts": {
+    "boundaries:download": "node scripts/boundaries/download.mjs",
+    "boundaries:build": "node --max-old-space-size=8192 scripts/boundaries/build.mjs",
+    "test": "node --test \"lambdas/**/*.test.cjs\" \"scripts/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1197.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/lib-dynamodb": "^3.1197.0",
+    "proj4": "^2.23.1",
+    "shapefile": "^0.6.6",
+    "topojson-client": "^3.1.0",
+    "topojson-server": "^3.0.1",
+    "topojson-simplify": "^3.0.3",
+    "unzipper": "^0.12.3"
+  }
+}
