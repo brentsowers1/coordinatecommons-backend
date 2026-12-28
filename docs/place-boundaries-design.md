@@ -1,15 +1,17 @@
 # Place Boundaries: Technical Design
 
 **Status:** Implemented. Build pipeline, `GetPlaceBoundaries` Lambda, SAM template, publishing and deployment scripts, and frontend are done; release `2026-r1` was published and deployed on 2026-12-10, and the frontend e2e suite passes against it. Release `2026-r2` (state and country zooms 0–2 use the zoom 3–4 geometry) was published and deployed on 2026-12-24. Old visit records whose place IDs are not in the catalogs were removed from the visits table. Canadian provinces are deferred: the backend does not build them (their borders do not work yet; the source and adapter are kept, and adding the category back to `config.mjs` builds them again), and the frontend removes them (see Frontend).
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-24
 
-Coordinate Commons draws four place categories on its map: US counties, US
-states, Canadian provinces and countries. This document describes how all four
-are built, stored, served and drawn by one system. It replaces the county-only
-design (and its `GetCountyBoundaries` Lambda) and the static GeoJSON files the
-frontend used for states, provinces and countries. Those files used Natural
-Earth 1:50m geometry at every zoom level, so borders were visibly wrong when
-zoomed in.
+Coordinate Commons currently draws three place categories on its map: US
+counties, US states and countries. Canadian provinces are deferred because
+their borders do not work yet; the backend retains their source and adapter,
+but does not build them. This document describes how the active categories are
+built, stored, served and drawn by one system, and records what is needed to
+add provinces back later. It replaces the county-only design (and its
+`GetCountyBoundaries` Lambda) and the static GeoJSON files the frontend used
+for states, provinces and countries. Those files used Natural Earth 1:50m
+geometry at every zoom level, so borders were visibly wrong when zoomed in.
 
 The application is not public yet. Existing visit records and place IDs do not
 need to be preserved.
@@ -38,7 +40,7 @@ need to be preserved.
 | Country source | Natural Earth 1:10m Admin 0 Countries (`ne_10m_admin_0_countries`), release v5.1.2. Public domain. Short, explicit lists in the source config merge leased areas and bases into a country (Baikonur into Kazakhstan) and leave out entries that are not countries (Siachen Glacier, Bir Tawil). |
 | Place IDs | Each source's own code, with no lookup table: county GEOID (`06075`), state FIPS (`06`), province PRUID (`35`), country Natural Earth `ADM0_A3` (`FRA`). A county's state is the first two digits of its ID. |
 | Names | Only in catalogs, never in tiles. |
-| Storage | One immutable release prefix per dataset build, containing all four categories, in the stack-owned private bucket. |
+| Storage | One immutable release prefix per dataset build, containing every built category, in the stack-owned private bucket. |
 | Release selection | One SAM parameter, `BoundaryRelease`. Rollback is setting it back. |
 | API | `GET /place-boundaries/{placeCategory}`, unauthenticated, protected by origin checks, CORS, throttling, WAF and request limits as before. |
 
