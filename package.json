@@ -9,10 +9,10 @@
     "test": "node --test \"lambdas/**/*.test.cjs\" \"scripts/**/*.test.mjs\""
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1181.0",
-    "@aws-sdk/client-s3": "^3.1015.0",
-    "@aws-sdk/lib-dynamodb": "^3.1181.0",
-    "proj4": "^2.23.0",
+    "@aws-sdk/client-dynamodb": "^3.1197.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/lib-dynamodb": "^3.1197.0",
+    "proj4": "^2.23.1",
     "shapefile": "^0.6.6",
     "topojson-client": "^3.1.0",
     "topojson-server": "^3.0.1",
